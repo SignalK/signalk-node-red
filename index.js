@@ -18,6 +18,9 @@
 const RED = require("node-red")
 const compareVersions = require('compare-versions')
 const _ = require('lodash')
+const fs = require('fs')
+const os = require('os')
+const path = require('path')
 
 const defaultSKPersist = {
   "module": "localfilesystem",
@@ -29,6 +32,24 @@ const defaultSKPersist = {
 const defaultContextStorage = {
   "default": { "module": "memory" },
   "skpersist": defaultSKPersist
+}
+
+// Node-RED's own default contains the host name, so the flows seem to be lost
+// when that changes (new computer, recreated container, restored backup).
+function findFlowFile(userDir) {
+  let files = []
+  try {
+    files = fs.readdirSync(userDir)
+  } catch (err) {
+    // first start, the directory does not exist yet
+  }
+  const own = `flows_${os.hostname()}.json`
+  if ( files.includes(own) ) {
+    return path.resolve(userDir, own)
+  }
+  const others = files.filter(f => /^flows_.*\.json$/.test(f) && !f.endsWith('_cred.json'))
+  const useOther = others.length === 1 && !files.includes('flows.json')
+  return path.resolve(userDir, useOther ? others[0] : 'flows.json')
 }
 
 module.exports = function(app) {
@@ -113,6 +134,11 @@ module.exports = function(app) {
 
     if ( ! hasContextStorage ) {
       redSettings.contextStorage = defaultContextStorage
+    }
+
+    // after the settings, they can change userDir and flowFile
+    if ( ! redSettings.flowFile && redSettings.userDir ) {
+      redSettings.flowFile = findFlowFile(redSettings.userDir)
     }
     
     if ( theOptions.requires ) {
@@ -253,7 +279,7 @@ module.exports = function(app) {
       flowFile: {
         type: 'string',
         title: 'Flow File',
-        description: 'the file used to store the flows'
+        description: 'The file used to store the flows. If empty, the existing flow file is used, or flows.json'
       },
       logging: {
         type: 'string',
